@@ -109,5 +109,22 @@ KQIDAQAB
       );
       expect(decrypted).toEqual(data);
     });
+
+    it('should reject invalid CBC padding even when the plaintext is valid JSON', () => {
+      const encrypted = encryptData({}, node_public_keys);
+      const iv = Buffer.from(encrypted.iv, 'base64');
+      // "{}" has fourteen 0x0e padding bytes. Changing the IV turns them
+      // into spaces, leaving valid JSON but invalid PKCS#7 padding.
+      for (let index = 2; index < 16; index += 1) {
+        iv[index] = iv[index]! ^ 0x0e ^ 0x20;
+      }
+
+      expect(() => decryptData(
+        encrypted.encryptedData,
+        encrypted.encryptedAESKey,
+        iv.toString('base64'),
+        node_private_keys
+      )).toThrow('Invalid encrypted data');
+    });
   });
 });

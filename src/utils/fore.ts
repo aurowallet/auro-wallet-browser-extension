@@ -43,7 +43,9 @@ const decryptDataWithAES = <T = unknown>(
   const decipher = forge.cipher.createDecipher("AES-CBC", aesKey);
   decipher.start({ iv });
   decipher.update(forge.util.createBuffer(forge.util.decode64(encryptedData)));
-  decipher.finish();
+  if (!decipher.finish()) {
+    throw new Error("Invalid encrypted data");
+  }
   return JSON.parse(decipher.output.toString()) as T;
 };
 
