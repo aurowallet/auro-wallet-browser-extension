@@ -12,6 +12,17 @@ All notable changes to this project will be documented in this file.
 ### Fixes
 - Truncate long NFT detail titles to avoid layout overflow
 
+## [2.5.6]
+### Enhancements
+- Add a Buy action to MINA details
+- Rename the MINA detail Staking action
+- Update HomePage UI
+- Upgrade i18next, React Router, node-forge, and webpack
+- Remove the unused Babel module resolver plugin
+
+### Fixes
+- Reject encrypted DApp build data with invalid AES-CBC padding before parsing the decrypted content
+
 ## [2.5.5]
 ### Enhancements
 - Upgrade o1js to 3.1.0
