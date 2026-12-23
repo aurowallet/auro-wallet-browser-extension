@@ -2,11 +2,13 @@ import React, {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {JSDOM} from 'jsdom';
 import NFTListView from '@/popup/pages/Wallet/component/NFTListView';
+import Toast from '@/popup/component/Toast';
 import {useAppDispatch, useAppSelector} from '@/hooks/useStore';
 import {readNFTListCache} from '@/utils/nft';
 import {nftListKey, type INFTListEntry} from '@/reducers/nft';
 
 const mockNavigate = jest.fn();
+jest.mock('@/popup/component/Toast', () => ({info: jest.fn()}));
 jest.mock('react-router-dom', () => ({useNavigate: () => mockNavigate}));
 jest.mock('i18next', () => ({language: 'en', t: (key: string, options?: {count: number}) => options ? `${key}:${options.count}` : key}));
 jest.mock('@/hooks/useStore', () => ({useAppSelector: jest.fn(), useAppDispatch: jest.fn()}));
@@ -14,10 +16,9 @@ jest.mock('@/utils/nft', () => ({
   readNFTListCache: jest.fn(),
   groupOwnedNFTs: jest.requireActual('@/utils/nft').groupOwnedNFTs,
 }));
-jest.mock('@/popup/pages/Wallet/component/StatusView', () => ({LoadingView: () => React.createElement('p', null, 'loading')}));
 jest.mock('styled-components', () => ({
   __esModule: true,
-  default: {div: () => 'div', img: () => 'img'},
+  default: {div: () => 'div', img: () => 'img', p: () => 'p'},
   css: () => '', keyframes: () => '',
 }));
 
@@ -69,19 +70,67 @@ describe('NFT list displays available content', () => {
     jest.mocked(readNFTListCache).mockReturnValue({items: [nft], partial: true});
     render(); expect(container.textContent).toBe('Available NFTnftOwnedCount:1');
   });
-  it.each(['ready', 'error'] as const)('does not add a new empty or error message for an empty %s result', status => {
+  it.each(['ready', 'error'] as const)('shows the empty illustration for a confirmed empty list during %s', status => {
     state.nft.lists[key] = {...state.nft.lists[key]!, items: [], status};
-    render(); expect(container.textContent).toBe('');
+    render();
+    expect(container.textContent).toBe('noNFT');
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/img/icon_empty.svg');
   });
-  it('shows the shared loading view only while no result is available', () => {
+  it('displays a cached empty list without flashing loading', () => {
     state.nft.lists = {};
-    render(); expect(container.textContent).toBe('loading');
+    jest.mocked(readNFTListCache).mockReturnValue({items: [], partial: false});
+    render(); expect(container.textContent).toBe('noNFT');
+  });
+  it('shows the ordinary empty state and toasts once for a failed initial request', () => {
+    state.nft.lists[key] = {...state.nft.lists[key]!, items: [], loaded: false, status: 'error', errorNoticeId: 'request'};
+    render();
+    render();
+    expect(container.textContent).toBe('noNFT');
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/img/icon_empty.svg');
+    expect(Toast.info).toHaveBeenCalledWith('nodeError');
+    expect(Toast.info).toHaveBeenCalledTimes(1);
+    expect(useAppDispatch()).toHaveBeenCalledWith({type: 'DISMISS_NFT_ERROR', key, requestId: 'request'});
+  });
+  it.each(['populated', 'empty', 'failed'])('keeps the %s list visible without a skeleton during polling', previous => {
+    state.nft.lists[key] = {
+      ...state.nft.lists[key]!, silentRefresh: true, status: 'loading',
+      loaded: previous !== 'failed', items: previous === 'populated' ? [nft] : [],
+    };
+    render();
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.textContent).toBe(previous === 'populated' ? 'Available NFTnftOwnedCount:1' : 'noNFT');
+    state.nft.lists[key]!.status = 'error';
+    render();
+    expect(Toast.info).not.toHaveBeenCalled();
+  });
+  it('keeps exactly one trailing skeleton while verified groups appear and removes it on completion', () => {
+    const entry = state.nft.lists[key]!;
+    state.nft.lists = {};
+    const skeletons = () => container.querySelectorAll('[role="status"]');
+    render();
+    expect(skeletons()).toHaveLength(1);
+    expect(container.textContent).toBe('');
+    state.nft.lists[key] = {...entry, loaded: false, status: 'loading'};
+    render();
+    expect(container.textContent).toContain('Available NFT');
+    expect(skeletons()).toHaveLength(1);
+    expect(skeletons()[0]?.previousElementSibling?.textContent).toContain('Available NFT');
+    const second = {...nft, id: 'other', nftAddress: 'other', name: 'Second NFT'};
+    state.nft.lists[key] = {...state.nft.lists[key]!, items: [nft, second]};
+    render();
+    expect(skeletons()).toHaveLength(1);
+    expect(skeletons()[0]?.parentElement?.previousElementSibling?.textContent).toContain('Second NFT');
+    state.nft.lists[key] = {...entry, partial: true};
+    render();
+    expect(skeletons()).toHaveLength(0);
+    expect(container.textContent).toContain('Available NFT');
   });
   it('does not show a new network notice or another network’s assets', () => {
     state.network.currentNode.networkID = 'mina:mainnet';
     const mainnetKey = nftListKey('mina:mainnet', 'owner');
     state.nft.lists[mainnetKey] = {...state.nft.lists[key]!, items: [nft, {...nft, network: 'mina:mainnet', owner: 'other'}]};
-    render(); expect(container.textContent).toBe(''); expect(container.querySelector('img')).toBeNull();
+    render(); expect(container.textContent).toBe('noNFT');
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/img/icon_empty.svg');
   });
   it('displays current-network holdings without a Devnet-only page gate', () => {
     state.network.currentNode.networkID = 'mina:mainnet';

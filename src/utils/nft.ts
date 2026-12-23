@@ -6,6 +6,7 @@ import type {
   INFTChainState,
   INFTDecodedState,
 } from "@/types/nft";
+import { NetworkID_MAP } from "@/constant/network";
 import { LOCAL_CACHE_KEYS } from "@/constant/storageKey";
 import { nftSandboxRequest } from "./nftSandbox";
 import { getNFTAssets } from "@/background/api";
@@ -285,76 +286,139 @@ async function withLocalRequest<T>(
   }
 }
 
-/** Registered holdings read from the selected network. */
+// Each NFT and each distinct collection contributes one verificationKey field.
+// Keep the previous worst-case query size (five NFTs in five collections).
+const NFT_QUERY_ACCOUNT_BUDGET = 10;
+const NFT_QUERY_CONCURRENCY = 6;
+
+async function verifyNFTPage(
+  entries: INFTAccountIdentity[],
+  network: NFTNetwork,
+  owner: string,
+  gqlUrl: string,
+  requestSignal: AbortSignal,
+  publish: (items: ILocalNFTItem[]) => void,
+) {
+  let partial = false;
+  let cursor = 0;
+  function takeBatch() {
+    const start = cursor;
+    const collections = new Set<string>();
+    while (cursor < entries.length) {
+      const { collectionAddress } = entries[cursor]!;
+      collections.add(collectionAddress);
+      if (cursor - start + 1 + collections.size > NFT_QUERY_ACCOUNT_BUDGET) break;
+      cursor++;
+    }
+    return entries.slice(start, cursor);
+  }
+  await Promise.all(
+    Array.from(
+      { length: Math.min(NFT_QUERY_CONCURRENCY, entries.length) },
+      async () => {
+        while (cursor < entries.length) {
+          if (requestSignal.aborted) throw new Error("NFT query cancelled");
+          const identities = takeBatch();
+          let batch: { info?: INFTInfoResponse | null; error?: boolean }[];
+          try {
+            batch = await readNFTInfos(
+              {
+                identities,
+                chain: network,
+                owner,
+                gqlUrl,
+              },
+              requestSignal,
+            );
+            if (!Array.isArray(batch) || batch.length !== identities.length)
+              invalidNFTInfo();
+          } catch (error) {
+            if (requestSignal.aborted) throw error;
+            batch = identities.map(() => ({ error: true }));
+          }
+          requestSignal.throwIfAborted();
+          const verified: ILocalNFTItem[] = [];
+          for (let i = 0; i < identities.length; i++) {
+            try {
+              const entry = batch[i];
+              if (!entry || entry.error || entry.info === undefined)
+                invalidNFTInfo();
+              // Null means the fresh chain read belongs to another account.
+              if (entry.info !== null) {
+                const identity = identities[i]!;
+                if (entry.info.nft.tokenId !== identity.tokenId) invalidNFTInfo();
+                verified.push(toNFTItem(entry.info, identity, network));
+              }
+            } catch {
+              partial = true;
+            }
+          }
+          if (verified.length) publish(verified);
+        }
+      },
+    ),
+  );
+  return partial;
+}
+
+/** Verify each Archive page before following its cursor. Only publish verified holdings. */
 export async function loadLocalNFTs(
   network: string,
   owner: string,
   signal?: AbortSignal,
-) {
+  onProgress?: (items: ILocalNFTItem[]) => void,
+): Promise<Snapshot> {
   if (!owner) throw new Error("Select an account");
-  return withLocalRequest(signal, async (requestSignal) => {
-    const node = await getCurrentNodeConfig();
-    if (!node.url || node.networkID !== network)
-      throw new Error("NFT network changed or unavailable");
-    const assets = await getNFTAssets();
-    const entries = assets.filter((item) => item.chain === network);
-    const results: (ILocalNFTItem | undefined)[] = new Array(entries.length);
-    let failures = 0,
-      cursor = 0;
-    await Promise.all(
-      Array.from(
-        { length: Math.min(3, Math.ceil(entries.length / 5)) },
-        async () => {
-          while (cursor < entries.length) {
-            if (requestSignal.aborted) throw new Error("NFT query cancelled");
-            const start = cursor;
-            cursor += 5;
-            const identities = entries.slice(start, start + 5);
-            let batch: { info?: INFTInfoResponse | null; error?: boolean }[];
-            try {
-              batch = await readNFTInfos(
-                {
-                  identities,
-                  chain: network,
-                  owner,
-                  gqlUrl: node.url,
-                },
-                requestSignal,
-              );
-              if (!Array.isArray(batch) || batch.length !== identities.length)
-                invalidNFTInfo();
-            } catch (error) {
-              if (requestSignal.aborted) throw error;
-              batch = identities.map(() => ({ error: true }));
-            }
-            for (let i = 0; i < identities.length; i++) {
-              try {
-                const entry = batch[i];
-                if (!entry || entry.error || entry.info === undefined)
-                  invalidNFTInfo();
-                // Null means the fresh chain read belongs to another account.
-                if (entry.info !== null)
-                  results[start + i] = toNFTItem(
-                    entry.info,
-                    identities[i]!,
-                    network,
-                  );
-              } catch {
-                failures++;
-              }
-            }
+  const items: ILocalNFTItem[] = [];
+  const seen = new Set<string>();
+  try {
+    return await withLocalRequest(signal, async (requestSignal) => {
+      const node = await getCurrentNodeConfig();
+      if (!node.url || node.networkID !== network)
+        throw new Error("NFT network changed or unavailable");
+      if (network !== NetworkID_MAP.testnet) return { items, partial: false };
+      const cursors = new Set<string>();
+      let next: string | null = null;
+      let partial = false;
+      do {
+        requestSignal.throwIfAborted();
+        const page = await getNFTAssets(owner, node.gqlTxUrl, next);
+        requestSignal.throwIfAborted();
+        const entries = page.items.filter((id) => {
+          if (![id?.collectionAddress, id?.nftAddress, id?.tokenId].every(
+            value => typeof value === "string" && value.length > 0,
+          )) {
+            partial = true;
+            return false;
           }
-        },
-      ),
-    );
-    const items = results.filter(
-      (item): item is ILocalNFTItem =>
-        item !== undefined && item.owner === owner,
-    );
-    if (failures === entries.length && failures > 0)
-      throw new Error("NFT node or metadata unavailable");
-    return { items, partial: failures > 0 };
-  });
+          const key = JSON.stringify([id.collectionAddress, id.nftAddress, id.tokenId]);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        const failed = await verifyNFTPage(
+          entries, network, owner, node.url, requestSignal,
+          (verified) => {
+            items.push(...verified);
+            onProgress?.([...items]);
+          },
+        );
+        partial ||= failed;
+        next = page.nextCursor;
+        if (next !== null) {
+          if (typeof next !== "string" || !next || cursors.has(next))
+            throw new Error("Invalid NFT cursor");
+          cursors.add(next);
+        }
+      } while (next !== null);
+      if (partial && !items.length) throw new Error("NFT node or metadata unavailable");
+      return { items, partial };
+    });
+  } catch (error) {
+    // A later page or the overall timeout can fail after earlier batches succeeded.
+    if (signal?.aborted || !items.length) throw error;
+    return { items, partial: true };
+  }
 }
 
 export async function loadLocalNFT(

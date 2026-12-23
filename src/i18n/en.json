@@ -372,6 +372,7 @@
   "nftCollectionName": "Collection name",
   "nftAttributes": "Attributes",
   "showMore": "Show more",
+  "noNFT": "No NFT",
   "nftOwnedCount": "{{count}} owned",
   "nftNotOwned": "This account does not own this NFT.",
   "nftTransferPermissionDenied": "Please check this NFT’s transfer permissions"

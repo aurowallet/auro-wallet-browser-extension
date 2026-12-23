@@ -5,6 +5,7 @@ import {
   nftListKey,
   restoreNFTList,
   startNFTListLoad,
+  showNFTProgress,
   updateNFTList,
   setNFTListError,
 } from "@/reducers/nft";
@@ -34,7 +35,16 @@ export default function useNFTList() {
     if (!Object.keys(lists).length && Object.keys(previous).length)
       clearNFTListCache();
     for (const [listKey, entry] of Object.entries(lists)) {
-      if (entry !== previous[listKey] && entry.loaded && !entry.stale) {
+      const prior = previous[listKey];
+      // Restoring a snapshot from storage does not require writing it back.
+      if (
+        entry !== prior &&
+        entry.loaded &&
+        entry.status === "ready" &&
+        !entry.partial &&
+        !entry.stale &&
+        (prior?.loaded || prior?.status === "loading")
+      ) {
         writeNFTListCache(listKey, {
           items: entry.items,
           partial: entry.partial,
@@ -45,12 +55,16 @@ export default function useNFTList() {
 
   useEffect(() => {
     if (!requested || !node.networkID || !owner) return;
-    const entry = store.getState().nft.lists[key]!;
+    const entry = store.getState().nft.lists[key];
+    if (!entry) return;
     if (!entry.stale && (entry.status === "ready" || entry.status === "error"))
       return;
-    if (!entry.loaded) {
+    if (!entry.loaded && !entry.stale) {
       const cached = readNFTListCache(key);
-      if (cached) dispatch(restoreNFTList(key, cached));
+      if (cached && !cached.partial) {
+        dispatch(restoreNFTList(key, cached));
+        return;
+      }
     }
     const controller = new AbortController();
     const requestId = crypto.randomUUID();
@@ -64,7 +78,9 @@ export default function useNFTList() {
         state.network.currentNode.networkID === node.networkID
       );
     };
-    void loadLocalNFTs(node.networkID, owner, controller.signal)
+    void loadLocalNFTs(node.networkID, owner, controller.signal, (items) => {
+      if (isCurrent()) dispatch(showNFTProgress(key, requestId, items));
+    })
       .then((data) => {
         if (isCurrent()) dispatch(updateNFTList(key, requestId, data));
       })

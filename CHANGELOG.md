@@ -7,7 +7,9 @@ All notable changes to this project will be documented in this file.
 - Enhance NFT list and detail pages with grouped holdings, collection information, and metadata attributes
 - Add NFT transfer preparation and confirmation pages with web-based transaction building
 - Share Token and NFT zkApp signing, broadcasting, and transaction status tracking, including Ledger signing
-- Add NFT caching and refresh by account and network
+- Load Devnet NFTs by wallet address and show verified holdings as each batch completes
+- Show cached NFTs by account and network while refreshing in the background
+- Show an empty state when the wallet has no NFTs and keep verified NFTs visible if a later request fails
 - Reuse the same empty state across Address Book, App Connections, and Credentials
 
 ### Fixes

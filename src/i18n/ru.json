@@ -372,6 +372,7 @@
   "nftCollectionName": "Название коллекции",
   "nftAttributes": "Атрибуты",
   "showMore": "Показать больше",
+  "noNFT": "Нет NFT",
   "nftOwnedCount": "В наличии: {{count}}",
   "nftNotOwned": "Этот аккаунт не владеет данным NFT.",
   "nftTransferPermissionDenied": "Проверьте разрешения на передачу этого NFT"

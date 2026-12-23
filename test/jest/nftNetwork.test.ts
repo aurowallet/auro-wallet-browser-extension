@@ -9,10 +9,9 @@ jest.mock('@/background/request', () => ({startFetchMyQuery: jest.fn(), commonFe
 
 jest.mock('@/utils/browserUtils', () => ({getCurrentNodeConfig: jest.fn()}));
 jest.mock('@/utils/commonMsg', () => ({sendMsgV2: jest.fn()}));
-jest.mock('@/utils/nftCatalog.json', () => [
-  {chain: 'mina:devnet', collectionAddress: 'dev-collection', nftAddress: 'dev-nft'},
-  {chain: 'mina:mainnet', collectionAddress: 'main-collection', nftAddress: 'main-nft'},
-]);
+const devnet = {networkID: 'mina:devnet', url: 'https://node.example', gqlTxUrl: 'https://archive.example/graphql'} as const;
+const asset = {collectionAddress: 'dev-collection', nftAddress: 'dev-nft', tokenId: 'token'};
+const page = {owner: 'owner', items: [asset], nextCursor: null};
 
 const originalWindow = globalThis.window, originalDocument = globalThis.document;
 const listeners = new Set<(event: unknown) => void>();
@@ -57,26 +56,115 @@ afterEach(() => {
   Object.defineProperty(globalThis, 'document', {value: originalDocument});
 });
 
-it.each(['mina:mainnet', 'mina:devnet'])('queries and caches only the selected network (%s)', async network => {
-  jest.mocked(getCurrentNodeConfig).mockResolvedValue({networkID: network, url: 'https://node.example'} as any);
-  const result = await loadLocalNFTs(network, 'owner');
-  const prefix = network === 'mina:mainnet' ? 'main' : 'dev';
-  expect(result.items).toHaveLength(1);
-  expect(result.items[0]).toMatchObject({network, nftAddress: `${prefix}-nft`, collectionAddress: `${prefix}-collection`});
-  const listRequest = requested.find(message => message.operation === 'derive-identities');
-  expect(listRequest.payload).toEqual([{chain: network, nftAddress: `${prefix}-nft`, collectionAddress: `${prefix}-collection`}]);
+it('gets Devnet candidates by owner and verifies them on the current node', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  const progress = jest.fn();
+  jest.mocked(startFetchMyQuery)
+    .mockResolvedValueOnce({nftsByOwner: {...page, nextCursor: 'next'}})
+    .mockResolvedValueOnce({collection: {}, nft: {}})
+    .mockResolvedValueOnce({nftsByOwner: {...page, items: [asset, {...asset, nftAddress: 'second'}]}});
+  const result = await loadLocalNFTs(devnet.networkID, 'owner', undefined, progress);
+  expect(startFetchMyQuery).toHaveBeenNthCalledWith(1, expect.stringContaining('limit: 50'),
+    {owner: 'owner', cursor: null}, devnet.gqlTxUrl);
+  expect(startFetchMyQuery).toHaveBeenNthCalledWith(2, expect.any(String), expect.any(Object), devnet.url);
+  expect(startFetchMyQuery).toHaveBeenNthCalledWith(3, expect.any(String),
+    {owner: 'owner', cursor: 'next'}, devnet.gqlTxUrl);
+  expect(progress.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(startFetchMyQuery).mock.invocationCallOrder[2]!);
+  expect(progress).toHaveBeenNthCalledWith(1, [result.items[0]]);
+  expect(progress).toHaveBeenLastCalledWith(result.items);
+  expect(result.items.map(item => item.nftAddress)).toEqual(['dev-nft', 'second']);
   expect(requested.map(message => message.operation)).toEqual(expect.arrayContaining(['derive-identities', 'decode-state']));
-  expect(startFetchMyQuery).toHaveBeenCalledWith(expect.any(String), expect.any(Object), 'https://node.example');
-  const key = JSON.stringify([network, 'owner']);
+  const key = JSON.stringify([devnet.networkID, 'owner']);
   writeNFTListCache(key, result);
   expect(readNFTListCache(key)).toEqual(result);
-  expect(readNFTListCache(JSON.stringify([network, 'other-owner']))).toBeUndefined();
+  expect(readNFTListCache(JSON.stringify([devnet.networkID, 'other-owner']))).toBeUndefined();
 });
 
-it('returns an empty list without querying unrelated catalog entries', async () => {
-  jest.mocked(getCurrentNodeConfig).mockResolvedValue({networkID: 'zeko:testnet', url: 'https://node.example'} as any);
-  await expect(loadLocalNFTs('zeko:testnet', 'owner')).resolves.toEqual({items: [], partial: false});
-  expect(requested).toEqual([]);
+it.each([false, true])('bounds concurrent node reads and preserves all items (distinct collections: %s)', async distinct => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  const items = Array.from({length: 50}, (_, i) => ({
+    ...asset, nftAddress: `batch-${distinct}-${i}`,
+    collectionAddress: distinct ? `collection-${i}` : asset.collectionAddress,
+  }));
+  let active = 0, peak = 0;
+  const fieldCounts: number[] = [];
+  jest.mocked(startFetchMyQuery)
+    .mockResolvedValueOnce({nftsByOwner: {...page, items}})
+    .mockImplementation(async query => {
+      fieldCounts.push((String(query).match(/verificationKey/g) || []).length);
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return {collection: {}, nft: {}} as any;
+    });
+  const result = await loadLocalNFTs(devnet.networkID, 'owner');
+  expect(peak).toBe(6);
+  expect(Math.max(...fieldCounts)).toBeLessThanOrEqual(10);
+  expect(fieldCounts).toHaveLength(distinct ? 10 : 6);
+  expect(result.items.map(item => item.nftAddress).sort()).toEqual(items.map(item => item.nftAddress).sort());
+  expect(result.partial).toBe(false);
+});
+
+it('keeps verified items when another batch fails and one metadata download fails', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  const items = Array.from({length: 11}, (_, i) => ({...asset, nftAddress: `partial-${i}`}));
+  jest.mocked(startFetchMyQuery)
+    .mockResolvedValueOnce({nftsByOwner: {...page, items}})
+    .mockResolvedValueOnce({error: 'node unavailable'});
+  jest.mocked(commonFetch).mockRejectedValueOnce(Error('gateway unavailable'));
+  const result = await loadLocalNFTs(devnet.networkID, 'owner');
+  expect(result.partial).toBe(true);
+  expect(result.items.map(item => item.nftAddress)).toEqual(['partial-10']);
+});
+
+it('reports failure instead of empty holdings when the entire node query fails', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  jest.mocked(startFetchMyQuery).mockResolvedValueOnce({nftsByOwner: page})
+    .mockResolvedValueOnce({error: 'node unavailable'});
+  await expect(loadLocalNFTs(devnet.networkID, 'owner')).rejects.toThrow('NFT node or metadata unavailable');
+});
+
+it.each(['mina:mainnet', 'zeko:testnet'])('skips Archive discovery on %s', async networkID => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue({...devnet, networkID} as any);
+  await expect(loadLocalNFTs(networkID, 'owner')).resolves.toEqual({items: [], partial: false});
+  expect(startFetchMyQuery).not.toHaveBeenCalled();
+});
+
+it('retains verified items when a later page fails or repeats its cursor', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  const first = {nftsByOwner: {...page, nextCursor: 'next'}};
+  for (const second of [first, {error: 'expired'}, {nftsByOwner: {...page, owner: 'other'}}]) {
+    jest.mocked(startFetchMyQuery).mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({collection: {}, nft: {}}).mockResolvedValueOnce(second);
+    const result = await loadLocalNFTs(devnet.networkID, 'owner');
+    expect(result.partial).toBe(true);
+    expect(result.items.map(item => item.nftAddress)).toEqual(['dev-nft']);
+  }
+});
+
+it('continues after all checks for one page fail', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  jest.mocked(startFetchMyQuery)
+    .mockResolvedValueOnce({nftsByOwner: {...page, nextCursor: 'next'}})
+    .mockResolvedValueOnce({error: 'temporary failure'})
+    .mockResolvedValueOnce({nftsByOwner: {...page, items: [{...asset, nftAddress: 'later'}]}});
+  const result = await loadLocalNFTs(devnet.networkID, 'owner');
+  expect(result.partial).toBe(true);
+  expect(result.items.map(item => item.nftAddress)).toEqual(['later']);
+});
+
+it('stops before the next cursor on cancellation even after publishing progress', async () => {
+  const controller = new AbortController();
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  jest.mocked(startFetchMyQuery).mockResolvedValueOnce({nftsByOwner: {...page, nextCursor: 'next'}});
+  await expect(loadLocalNFTs(devnet.networkID, 'owner', controller.signal, () => controller.abort())).rejects.toThrow();
+  expect(startFetchMyQuery).toHaveBeenCalledTimes(2);
+});
+
+it('rejects an Archive token ID that does not match the collection', async () => {
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  jest.mocked(startFetchMyQuery).mockResolvedValueOnce({nftsByOwner: {...page, items: [{...asset, tokenId: 'other'}]}});
+  await expect(loadLocalNFTs(devnet.networkID, 'owner')).rejects.toThrow();
 });
 
 it('rejects a detail request after switching to a different network', async () => {
@@ -85,7 +173,8 @@ it('rejects a detail request after switching to a different network', async () =
 });
 
 it('keeps a cache entry from being reused under another network key', async () => {
-  jest.mocked(getCurrentNodeConfig).mockResolvedValue({networkID: 'mina:devnet', url: 'https://node.example'} as any);
+  jest.mocked(getCurrentNodeConfig).mockResolvedValue(devnet as any);
+  jest.mocked(startFetchMyQuery).mockResolvedValueOnce({nftsByOwner: page});
   const result = await loadLocalNFTs('mina:devnet', 'owner');
   const wrongKey = JSON.stringify(['mina:mainnet', 'owner']);
   writeNFTListCache(wrongKey, result);

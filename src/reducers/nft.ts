@@ -7,6 +7,8 @@ export interface INFTListEntry {
   status: "idle" | "loading" | "ready" | "error";
   revision: number;
   stale: boolean;
+  silentRefresh?: boolean;
+  errorNoticeId?: string;
   requestId?: string;
 }
 export interface INFTState {
@@ -35,6 +37,12 @@ export const restoreNFTList = (
   key: string,
   data: { items: ILocalNFTItem[]; partial: boolean },
 ) => ({ type: "RESTORE_NFT_LIST" as const, key, data });
+export const showNFTProgress = (key: string, requestId: string, items: ILocalNFTItem[]) => ({
+  type: "SHOW_NFT_PROGRESS" as const,
+  key,
+  requestId,
+  items,
+});
 export const updateNFTList = (
   key: string,
   requestId: string,
@@ -42,6 +50,11 @@ export const updateNFTList = (
 ) => ({ type: "UPDATE_NFT_LIST" as const, key, requestId, data });
 export const setNFTListError = (key: string, requestId: string) => ({
   type: "SET_NFT_LIST_ERROR" as const,
+  key,
+  requestId,
+});
+export const dismissNFTError = (key: string, requestId: string) => ({
+  type: "DISMISS_NFT_ERROR" as const,
   key,
   requestId,
 });
@@ -58,7 +71,9 @@ type Action =
       | typeof restoreNFTList
       | typeof startNFTListLoad
       | typeof updateNFTList
+      | typeof showNFTProgress
       | typeof setNFTListError
+      | typeof dismissNFTError
       | typeof initNFTList
       | typeof updateNFTDetail
       | typeof invalidateNFTLists
@@ -90,7 +105,7 @@ export default function nftReducer(
             ...entry,
             ...action.data,
             loaded: true,
-            stale: true,
+            stale: false,
             status: entry?.requestId ? "loading" : "ready",
           },
         },
@@ -110,6 +125,7 @@ export default function nftReducer(
               ? entry
               : {
                   ...entry,
+                  silentRefresh: action.type === "UPDATE_NET_HOME_REFRESH" && !!action.isSilent,
                   stale: true,
                   revision: entry.revision + 1,
                   requestId: undefined,
@@ -126,8 +142,24 @@ export default function nftReducer(
           [action.key]: {
             ...entry,
             status: "loading",
+            errorNoticeId: undefined,
             requestId: action.requestId,
           },
+        },
+      };
+    }
+    case "SHOW_NFT_PROGRESS": {
+      const entry = state.lists[action.key];
+      if (!entry || entry.requestId !== action.requestId) return state;
+      // Refresh a populated snapshot in place, but let new holdings replace an empty one.
+      if (entry.loaded && entry.items.length) return state;
+      const items = action.items.filter(
+        (item) => nftListKey(item.network, item.owner) === action.key,
+      );
+      return {
+        lists: {
+          ...state.lists,
+          [action.key]: { ...entry, items, loaded: false, partial: true },
         },
       };
     }
@@ -148,8 +180,17 @@ export default function nftReducer(
               stale: false,
               requestId: undefined,
             }
-          : { ...entry, requestId: undefined, stale: false, status: "error" };
+          : {
+              ...entry, requestId: undefined, stale: false, status: "error",
+              errorNoticeId: entry.silentRefresh || entry.loaded || entry.items.length
+                ? undefined : action.requestId,
+            };
       return { lists: { ...state.lists, [action.key]: next } };
+    }
+    case "DISMISS_NFT_ERROR": {
+      const entry = state.lists[action.key];
+      if (entry?.errorNoticeId !== action.requestId) return state;
+      return { lists: { ...state.lists, [action.key]: { ...entry, errorNoticeId: undefined } } };
     }
     case "UPDATE_NFT_DETAIL":
       return {
@@ -178,6 +219,7 @@ export default function nftReducer(
             JSON.parse(key)[0] === action.network
               ? {
                   ...entry,
+                  silentRefresh: false,
                   stale: true,
                   revision: entry.revision + 1,
                   requestId: undefined,

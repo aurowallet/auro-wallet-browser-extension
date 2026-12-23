@@ -26,6 +26,7 @@ import {
   getDelegationInfoBody,
   getFetchAccountBody,
   getNetworkIDBody,
+  getNFTAssetsBody,
   getPartyBody,
   getPendingTxBody,
   getPendingZkAppTxBody,
@@ -43,7 +44,7 @@ import {
 import type { FeeConfig } from "@/types/tx.types";
 import { extSaveLocal } from "../extensionStorage";
 import { parseMinaExchangesConfig } from "@/utils/minaExchanges";
-import type { INFTIdentity } from "@/types/nft";
+import type { INFTAccountIdentity } from "@/types/nft";
 
 // ============ Types ============
 
@@ -292,8 +293,17 @@ export async function getRecommendFee(): Promise<FeeConfig> {
   return DEFAULT_FEE_CONFIG;
 }
 
-export async function getNFTAssets(): Promise<(INFTIdentity & { chain: string })[]> {
-  return [];
+export async function getNFTAssets(owner: string, gqlTxUrl: string, cursor: string | null) {
+  if (!gqlTxUrl) throw new Error("NFT Archive unavailable");
+  const result = await startFetchMyQuery<{
+    nftsByOwner: { owner: string; items: INFTAccountIdentity[]; nextCursor: string | null };
+  }>(getNFTAssetsBody(), { owner, cursor }, gqlTxUrl);
+  if (!result || !("nftsByOwner" in result))
+    throw new Error(result?.error || "NFT Archive query failed");
+  const page = result.nftsByOwner;
+  if (page?.owner !== owner || !Array.isArray(page.items))
+    throw new Error("Invalid NFT Archive response");
+  return page;
 }
 
 export async function refreshMinaExchanges(): Promise<void> {

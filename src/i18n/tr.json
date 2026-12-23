@@ -372,6 +372,7 @@
   "nftCollectionName": "Koleksiyon adı",
   "nftAttributes": "Özellikler",
   "showMore": "Daha fazla göster",
+  "noNFT": "NFT Yok",
   "nftOwnedCount": "Sahip olunan: {{count}}",
   "nftNotOwned": "Bu hesap bu NFT’ye sahip değil.",
   "nftTransferPermissionDenied": "Lütfen bu NFT’nin transfer izinlerini kontrol edin"

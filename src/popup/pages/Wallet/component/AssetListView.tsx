@@ -4,9 +4,10 @@ import { useAppDispatch, useAppSelector } from "@/hooks/useStore";
 import FooterPopup from "@/popup/component/FooterPopup";
 import SvgIcon from "@/popup/component/SvgIcon";
 import { updateLocalShowedTokenId } from "@/reducers/accountReducer";
+import { initNFTList } from "@/reducers/nft";
 import BigNumber from "bignumber.js";
 import i18n from "i18next";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import NFTListView from "./NFTListView";
@@ -16,10 +17,10 @@ import TokenManageList from "./TokenManageList";
 type AssetTab = "tokens" | "nfts";
 type AssetRouteState = { walletAssetTab?: AssetTab };
 
-const StyledAssetWrapper = styled.div<{ $isLoading: boolean }>`
+const StyledAssetWrapper = styled.div<{ $fillHeight: boolean }>`
   display: flex;
   flex-direction: column;
-  flex: ${({ $isLoading }) => $isLoading ? "1 0 auto" : "0 0 auto"};
+  flex: ${({ $fillHeight }) => $fillHeight ? "1 0 auto" : "0 0 auto"};
   background-color: #ffffff;
 `;
 
@@ -104,6 +105,12 @@ const AssetListView = () => {
   const currentAccount = useAppSelector(
     (state) => state.accountInfo.currentAccount
   );
+  const network = useAppSelector((state) => state.network.currentNode.networkID);
+  const owner = currentAccount.address;
+  useEffect(() => {
+    if (network && owner) dispatch(initNFTList(network, owner));
+  }, [dispatch, network, owner]);
+
   const [tokenManageStatus, setTokenManageStatus] = useState(false);
   const activeAssetTab = useMemo<AssetTab>(() => {
     const routeState = location.state as AssetRouteState | null;
@@ -172,7 +179,7 @@ const AssetListView = () => {
   }, [tokenList, currentAccount, localShowedTokenIds]);
 
   return (
-    <StyledAssetWrapper $isLoading={isLoading}>
+    <StyledAssetWrapper $fillHeight={isLoading || activeAssetTab === "nfts"}>
       <StyledAssetHeaderRow>
         <StyledAssetTabRow>
           <StyledAssetTabTitle

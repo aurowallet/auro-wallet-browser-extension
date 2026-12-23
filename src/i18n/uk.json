@@ -372,6 +372,7 @@
   "nftCollectionName": "Назва колекції",
   "nftAttributes": "Атрибути",
   "showMore": "Показати більше",
+  "noNFT": "Немає NFT",
   "nftOwnedCount": "У власності: {{count}}",
   "nftNotOwned": "Цей обліковий запис не володіє цим NFT.",
   "nftTransferPermissionDenied": "Перевірте дозволи на передачу цього NFT"

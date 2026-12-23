@@ -303,6 +303,16 @@ export function getPartyBody(): string {
   `;
 }
 
+export function getNFTAssetsBody(): string {
+  return `query WalletNFTs($owner: String!, $cursor: String) {
+    nftsByOwner(owner: $owner, limit: 50, cursor: $cursor) {
+      owner
+      items { nftAddress collectionAddress tokenId }
+      nextCursor
+    }
+  }`;
+}
+
 /**
  * get transaction history
  * archive node
