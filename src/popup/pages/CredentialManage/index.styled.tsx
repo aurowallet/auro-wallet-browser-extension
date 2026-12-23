@@ -40,22 +40,3 @@ export const StyledItemContent = styled.div`
     margin-top: 8px;
   }
 `;
-
-export const StyledEmptyContainer = styled.div`
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-
-  img {
-    display: block;
-  }
-`;
-
-export const StyledEmptyTip = styled.p`
-  font-size: ${({ theme }) => theme.typography.fontSizeDesc};
-  line-height: 14px;
-  color: ${({ theme }) => theme.colors.textTertiary};
-  margin: 10px 0px 0px;
-`;

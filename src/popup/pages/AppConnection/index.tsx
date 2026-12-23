@@ -8,12 +8,7 @@ import {
 import { sendMsg } from "../../../utils/commonMsg";
 import CustomView from "../../component/CustomView";
 import Toast from "../../component/Toast";
-import {
-  StyledRowContainer,
-  StyledEmptyContainer,
-  StyledEmptyIcon,
-  StyledNoDAppTip,
-} from "./index.styled";
+import { StyledRowContainer, StyledEmptyView } from "./index.styled";
 
 const AppConnection = () => {
   const currentAddress = useAppSelector(
@@ -62,10 +57,7 @@ const AppConnection = () => {
   return (
     <CustomView title={i18n.t("appConnection")}>
       {connectList.length === 0 ? (
-        <StyledEmptyContainer>
-          <StyledEmptyIcon src="/img/icon_empty.svg" />
-          <StyledNoDAppTip>{i18n.t("noConnectedApps")}</StyledNoDAppTip>
-        </StyledEmptyContainer>
+        <StyledEmptyView message={i18n.t("noConnectedApps")} />
       ) : (
         <>
           {connectList.map((item, index) => {

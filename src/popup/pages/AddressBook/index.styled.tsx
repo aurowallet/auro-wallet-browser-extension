@@ -5,25 +5,6 @@ export const StyledContainer = styled(BaseContentContainer)`
   padding: 10px 0px 90px;
 `;
 
-export const StyledEmptyContainer = styled.div`
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-`;
-
-export const StyledEmptyIcon = styled.img`
-  display: block;
-`;
-
-export const StyledNoAddressTip = styled.p`
-  font-size: ${({ theme }) => theme.typography.fontSizeDesc};
-  line-height: 14px;
-  color: ${({ theme }) => theme.colors.textTertiary};
-  margin: 10px 0px 0px;
-`;
-
 export const StyledBottomContainer = styled.div`
   position: absolute;
   padding: 12px 38px 20px;

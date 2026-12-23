@@ -1,4 +1,5 @@
 import styled from 'styled-components';
+import EmptyView from '../../component/EmptyView';
 
 export const StyledRowContainer = styled.div`
   display: flex;
@@ -21,22 +22,6 @@ export const StyledRowContainer = styled.div`
   }
 `;
 
-export const StyledEmptyContainer = styled.div`
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+export const StyledEmptyView = styled(EmptyView)`
   padding-bottom: 58px;
-`;
-
-export const StyledEmptyIcon = styled.img`
-  display: block;
-`;
-
-export const StyledNoDAppTip = styled.p`
-  font-size: ${({ theme }) => theme.typography.fontSizeDesc};
-  line-height: 14px;
-  color: ${({ theme }) => theme.colors.textTertiary};
-  margin: 10px 0px 0px;
 `;

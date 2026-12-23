@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Add NFT transfer preparation and confirmation pages with web-based transaction building
 - Share Token and NFT zkApp signing, broadcasting, and transaction status tracking, including Ledger signing
 - Add NFT caching and refresh by account and network
+- Reuse the same empty state across Address Book, App Connections, and Credentials
 
 ### Fixes
 - Truncate long NFT detail titles to avoid layout overflow

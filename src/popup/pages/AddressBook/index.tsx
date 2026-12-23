@@ -7,12 +7,10 @@ import { ADDRESS_BOOK_CONFIG } from "../../../constant/storageKey";
 import { updateAddressDetail } from "../../../reducers/cache";
 import BottomBtn from "../../component/BottomBtn";
 import CustomView from "../../component/CustomView";
+import EmptyView from "../../component/EmptyView";
 import { AddressEditorType } from "./AddressEditor";
 import {
   StyledContainer,
-  StyledEmptyContainer,
-  StyledEmptyIcon,
-  StyledNoAddressTip,
   StyledBottomContainer,
   StyledAddressContainer,
   StyledAddressItemContainer,
@@ -73,10 +71,7 @@ const AddressBook = () => {
     return (
         <CustomView title={i18n.t("addressBook")} ContentWrapper={StyledContainer}>
             {localAddressList.length === 0 ? (
-                <StyledEmptyContainer>
-                    <StyledEmptyIcon src="/img/icon_empty.svg" />
-                    <StyledNoAddressTip>{i18n.t("noAddress")}</StyledNoAddressTip>
-                </StyledEmptyContainer>
+                <EmptyView message={i18n.t("noAddress")} />
             ) : (
                 <StyledAddressContainer>
                     {localAddressList.map((localAddress, index) => {

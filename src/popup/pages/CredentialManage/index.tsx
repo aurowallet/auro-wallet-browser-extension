@@ -7,13 +7,12 @@ import { useNavigate } from "react-router-dom";
 import { CredentialMsg } from "../../../constant/msgTypes";
 import { sendMsg } from "../../../utils/commonMsg";
 import CustomView from "../../component/CustomView";
+import EmptyView from "../../component/EmptyView";
 import {
   StyledContainer,
   StyledContentWrapper,
   StyledItemWrapper,
   StyledItemContent,
-  StyledEmptyContainer,
-  StyledEmptyTip,
 } from "./index.styled";
 
 const CredentialManage = ({}) => {
@@ -77,7 +76,7 @@ const CredentialManage = ({}) => {
       ContentWrapper={StyledContainer}
     >
       {credentialList.length === 0 ? (
-        <EmptyView />
+        <EmptyView message={i18n.t("noCredentials")} />
       ) : (
         <StyledContentWrapper>
           {credentialList.map((credentialData, index) => {
@@ -123,15 +122,6 @@ const CredentialView = ({ data }: CredentialViewProps) => {
         </div>
       ))}
     </StyledItemContent>
-  );
-};
-
-const EmptyView = () => {
-  return (
-    <StyledEmptyContainer>
-      <img src="/img/icon_empty.svg" />
-      <StyledEmptyTip>{i18n.t("noCredentials")}</StyledEmptyTip>
-    </StyledEmptyContainer>
   );
 };
 
